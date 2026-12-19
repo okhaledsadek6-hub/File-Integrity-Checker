@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File Integrity Checker</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#dfe3ea;
+          --accent:#2457d6; --ok:#177245; --warn:#b45309; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 24px; background:#111a2e; color:#fff; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:2px 0 0; color:#aab4c8; font-size:13px; }
+  main { max-width:1040px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  label { display:block; font-weight:600; margin:0 0 4px; }
+  input[type=text] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13.5px; }
+  input[type=text]:focus { outline:2px solid #9db8f5; border-color:var(--accent); }
+  .field { margin-bottom:14px; }
+  .hint { color:var(--muted); font-size:12.5px; margin-top:3px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .input-row { display:flex; gap:8px; align-items:center; }
+  .input-row input { flex:1; }
+  button { font:inherit; font-weight:600; padding:9px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .check { display:flex; gap:6px; align-items:center; font-weight:400; margin:0; }
+  #status { min-height:22px; font-weight:600; }
+  #status.busy::before { content:""; display:inline-block; width:12px; height:12px; margin-right:8px; vertical-align:-1px;
+                         border:2px solid #c7d3f5; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #status.ok { color:var(--ok); } #status.warn { color:var(--warn); } #status.bad { color:var(--bad); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin:12px 0; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:10px; text-align:center; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:12.5px; }
+  .stat.mod b { color:var(--warn); } .stat.add b { color:var(--accent); } .stat.rem b { color:var(--bad); } .stat.okc b { color:var(--ok); }
+  h2 { font-size:15px; margin:16px 0 6px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-word; }
+  th { color:var(--muted); font-weight:600; }
+  td.mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; }
+  .empty { color:var(--muted); font-style:italic; }
+  .progress-wrap { margin-top:10px; display:none; }
+  .progress-wrap.show { display:block; }
+  .progress-meta { display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--muted); margin-bottom:6px; }
+  .bar { width:100%; height:10px; background:#e8ecf3; border-radius:999px; overflow:hidden; border:1px solid #d9e1ef; }
+  .bar > i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#2b67e6,#5b8ef5); transition:width .2s ease; }
+  .bar.indeterminate > i { width:35%; animation:slide 1.1s infinite ease-in-out; }
+  @keyframes slide { 0%{transform:translateX(-120%);} 100%{transform:translateX(320%);} }
+  .small { font-size:12px; color:var(--muted); margin-top:6px; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+<header>
+  <h1>File Integrity Checker</h1>
+  <p>Create a SHA-256 manifest of a directory, then verify it later to find added, removed and modified files.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="field">
+      <label for="dir">Directory to check</label>
+      <div class="input-row">
+        <input type="text" id="dir" placeholder="/home/me/project" autocomplete="off" spellcheck="false">
+        <button id="btnBrowse" class="secondary" type="button">Browse...</button>
+      </div>
+      <div class="hint">Absolute path, or relative to where fic-gui was started. On Windows, Unicode/Arabic paths are supported.</div>
+    </div>
+    <div class="field">
+      <label for="manifest">Manifest file</label>
+      <input type="text" id="manifest" value="fic.manifest" autocomplete="off" spellcheck="false">
+      <div class="hint">Where the manifest is saved (Create) or read from (Verify). If it is inside the directory it is skipped automatically.</div>
+    </div>
+    <div class="row">
+      <button id="btnInit">Create manifest</button>
+      <label class="check"><input type="checkbox" id="force"> overwrite if it exists</label>
+      <span style="flex:1"></span>
+      <button id="btnVerify" class="secondary">Verify</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div id="status" role="status" aria-live="polite">Ready.</div>
+    <div id="progressWrap" class="progress-wrap" aria-live="polite">
+      <div class="progress-meta">
+        <span id="progressLabel">Working...</span>
+        <span id="progressCount">0 files</span>
+      </div>
+      <div class="bar indeterminate" id="progressBar"><i id="progressFill"></i></div>
+      <div class="small" id="progressPath"></div>
+    </div>
+    <div id="result"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const statusEl = $("status"), resultEl = $("result");
+const buttons = [$("btnInit"), $("btnVerify"), $("btnBrowse")];
+let pollTimer = null;
+
+function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ""; }
+function setBusy(b) { buttons.forEach(x => x.disabled = b); }
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function fmtBytes(n) {
+  if (n < 1024) return n + " B";
+  const u = ["KiB","MiB","GiB","TiB"]; let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(1) + " " + u[i];
+}
+function stat(cls, n, label) {
+  const d = el("div", "stat " + cls); d.append(el("b", "", String(n)), el("span", "", label)); return d;
+}
+function table(headers, rows) {
+  const t = el("table"), h = el("tr");
+  headers.forEach(x => h.append(el("th", "", x))); t.append(h);
+  rows.forEach(r => { const tr = el("tr"); r.forEach((c, i) => tr.append(el("td", i === 0 ? "" : "mono", c))); t.append(tr); });
+  return t;
+}
+function section(title, headers, rows) {
+  if (!rows.length) return null;
+  const d = el("div"); d.append(el("h2", "", title + " (" + rows.length + ")"), table(headers, rows)); return d;
+}
+
+function showProgress(active, phase, files, lastPath) {
+  const wrap = $("progressWrap");
+  wrap.className = "progress-wrap" + (active ? " show" : "");
+  $("progressLabel").textContent = phase || "Working...";
+  $("progressCount").textContent = String(files || 0) + " files hashed";
+  $("progressPath").textContent = lastPath ? ("Current file: " + lastPath) : "";
+  const bar = $("progressBar");
+  bar.className = "bar" + (active ? " indeterminate" : "");
+}
+
+async function pollProgress(phaseLabel) {
+  try {
+    const r = await fetch("/api/progress", { headers: { "X-FIC": "1" } });
+    const j = await r.json();
+    if (j && j.ok) {
+      const label = j.active ? (phaseLabel + " - hashing files...") : (j.done ? phaseLabel : phaseLabel);
+      showProgress(!!j.active, label, j.files || 0, j.last_path || "");
+      setStatus(label + " (" + (j.files || 0) + " files)", "busy");
+    }
+  } catch (_) { /* ignore transient polling errors */ }
+}
+
+function startPolling(phaseLabel) {
+  stopPolling();
+  showProgress(true, phaseLabel + " - hashing files...", 0, "");
+  pollTimer = setInterval(() => pollProgress(phaseLabel), 350);
+}
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+async function call(endpoint, extra, phaseLabel) {
+  const dir = $("dir").value.trim(), manifest = $("manifest").value.trim();
+  if (!dir) { setStatus("Please enter the directory to check.", "bad"); $("dir").focus(); return null; }
+  if (!manifest) { setStatus("Please enter the manifest file path.", "bad"); $("manifest").focus(); return null; }
+  const body = new URLSearchParams({ dir, manifest, ...extra });
+  setBusy(true); resultEl.replaceChildren(); setStatus(phaseLabel + " - hashing files...", "busy");
+  startPolling(phaseLabel);
+  try {
+    const r = await fetch(endpoint, { method: "POST", headers: { "X-FIC": "1", "Content-Type": "application/x-www-form-urlencoded" }, body });
+    const j = await r.json();
+    if (!j.ok) { setStatus(j.error || "Operation failed.", "bad"); return null; }
+    return j;
+  } catch (e) {
+    setStatus("Cannot reach the fic-gui server (is it still running?).", "bad");
+    return null;
+  } finally {
+    stopPolling();
+    showProgress(false, "", 0, "");
+    setBusy(false);
+  }
+}
+
+function showProblems(j) {
+  const s = section("Could not read", ["Path", "Reason"], j.problems.map(p => [p.path, p.message]));
+  if (s) resultEl.append(s);
+}
+
+$("btnBrowse").onclick = async () => {
+  setBusy(true);
+  try {
+    const r = await fetch("/api/browse", { method: "POST", headers: { "X-FIC": "1" } });
+    const j = await r.json();
+    if (j && j.ok && j.path) {
+      $("dir").value = j.path;
+      if ($("manifest").value.trim() === "fic.manifest") {
+        // keep default manifest name but make it convenient; leave as-is
+      }
+      setStatus("Folder selected.", "ok");
+    } else if (j && j.error) {
+      setStatus(j.error, "warn");
+    }
+  } catch (_) {
+    setStatus("Cannot open folder picker (server unavailable).", "bad");
+  } finally {
+    setBusy(false);
+  }
+};
+
+$("btnInit").onclick = async () => {
+  const j = await call("/api/init", { force: $("force").checked ? "1" : "0" }, "Creating manifest");
+  if (!j) return;
+  const bad = j.problems.length > 0;
+  setStatus(bad ? "Manifest written, but some files could not be read." : "Manifest created.", bad ? "warn" : "ok");
+  const st = el("div", "stats");
+  st.append(stat("okc", j.files, "files recorded"), stat("", fmtBytes(j.bytes), "total size"), stat("", j.skipped, "non-regular ignored"));
+  resultEl.append(st, el("div", "hint", "Saved to " + j.manifest));
+  showProblems(j);
+};
+
+$("btnVerify").onclick = async () => {
+  const j = await call("/api/verify", {}, "Verifying");
+  if (!j) return;
+  setStatus(j.clean ? "OK - no differences found." : "Differences found!", j.clean ? "ok" : "bad");
+  const st = el("div", "stats");
+  st.append(stat("okc", j.unchanged, "unchanged"), stat("mod", j.modified.length, "modified"),
+            stat("add", j.added.length, "added"), stat("rem", j.removed.length, "removed"));
+  resultEl.append(st);
+  [section("Modified (content changed)", ["Path", "Old SHA-256", "New SHA-256", "Old size", "New size"],
+           j.modified.map(m => [m.path, m.old_sha256, m.new_sha256, fmtBytes(m.old_size) + " (" + m.old_size + " B)", fmtBytes(m.new_size) + " (" + m.new_size + " B)"])),
+   section("Added (present now, not in manifest)", ["Path", "SHA-256", "Size"], j.added.map(a => [a.path, a.sha256, fmtBytes(a.size) + " (" + a.size + " B)"])),
+   section("Removed (in manifest, missing now)", ["Path", "Manifest SHA-256", "Manifest size"], j.removed.map(r => [r.path, r.sha256 || "(not available)", (r.size !== undefined ? (fmtBytes(r.size) + " (" + r.size + " B)") : "(not available)")]))
+  ].forEach(s => s && resultEl.append(s));
+  showProblems(j);
+  if (j.skipped) resultEl.append(el("div", "hint", j.skipped + " non-regular files (symlinks, devices, ...) were ignored."));
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "files.associations": { "*.h": "c" },
+  "C_Cpp.default.cStandard": "c11",
+  "files.exclude": { "build-debug": true },
+  "terminal.integrated.defaultProfile.windows": "Command Prompt"
+}

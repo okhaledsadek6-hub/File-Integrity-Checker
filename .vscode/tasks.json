@@ -1,0 +1,62 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build",
+      "detail": "Compile fic and fic-gui (Ctrl+Shift+B)",
+      "type": "shell",
+      "command": "make",
+      "windows": { "command": "${workspaceFolder}\\build_msvc.bat" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": { "base": "$gcc" },
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true }
+    },
+    {
+      "label": "Build (debug)",
+      "detail": "Debug build with symbols, used by the debugger",
+      "type": "shell",
+      "command": "make debug",
+      "windows": { "command": "${workspaceFolder}\\build_msvc.bat", "args": ["debug"] },
+      "group": "build",
+      "problemMatcher": { "base": "$gcc" },
+      "presentation": { "reveal": "silent", "panel": "shared", "clear": true }
+    },
+    {
+      "label": "Run tests",
+      "detail": "Unit + end-to-end tests (Linux / WSL / macOS)",
+      "type": "shell",
+      "command": "make test",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true }
+    },
+    {
+      "label": "Run demo",
+      "detail": "Create a sample folder, record it, change it, verify it",
+      "type": "shell",
+      "command": "sh ${workspaceFolder}/scripts/demo.sh",
+      "windows": { "command": "${workspaceFolder}\\scripts\\demo.bat" },
+      "dependsOn": "Build",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true }
+    },
+    {
+      "label": "Run GUI",
+      "detail": "Start the GUI server, then open http://127.0.0.1:8080 (Ctrl+C in the terminal to stop)",
+      "type": "shell",
+      "command": "${workspaceFolder}/build/fic-gui",
+      "windows": { "command": "${workspaceFolder}\\build\\fic-gui.exe" },
+      "dependsOn": "Build",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "Clean",
+      "detail": "Delete build output",
+      "type": "shell",
+      "command": "make clean",
+      "windows": { "command": "if exist build rmdir /s /q build" },
+      "problemMatcher": []
+    }
+  ]
+}
